@@ -116,28 +116,6 @@ function BackDrops:_set_opt(window, background_opts)
    window:set_config_overrides(overrides)
 end
 
----Override the current window options for background with focus color
----@private
----@param window any WezTerm Window see: https://wezfurlong.org/wezterm/config/lua/window/index.html
-function BackDrops:_set_focus_opt(window)
-   local opts = {
-      background = {
-         {
-            source = { Color = self.focus_color },
-            height = '120%',
-            width = '120%',
-            vertical_offset = '-10%',
-            horizontal_offset = '-10%',
-            opacity = 1,
-         },
-      },
-      enable_tab_bar = window:effective_config().enable_tab_bar,
-   }
-   window:set_config_overrides(opts)
-end
-
-
-
 ---Convert the `files` array to a table of `InputSelector` choices
 ---see: https://wezfurlong.org/wezterm/config/lua/keyassignment/InputSelector.html
 function BackDrops:choices()
@@ -145,7 +123,7 @@ function BackDrops:choices()
    for idx, file in ipairs(self.files) do
       table.insert(choices, {
          id = tostring(idx),
-         label = file:match('([^/]+)$'),
+         label = file:match('([^/\\]+)$'),
       })
    end
    return choices
@@ -165,6 +143,11 @@ end
 ---Cycle the loaded `files` and select the next background
 ---@param window any WezTerm `Window` see: https://wezfurlong.org/wezterm/config/lua/window/index.html
 function BackDrops:cycle_forward(window)
+   if #self.files == 0 then
+      self.current_idx = 1
+      self:_set_opt(window, self:_create_opts())
+      return
+   end
    if self.current_idx == #self.files then
       self.current_idx = 1
    else
@@ -176,6 +159,11 @@ end
 ---Cycle the loaded `files` and select the previous background
 ---@param window any WezTerm `Window` see: https://wezfurlong.org/wezterm/config/lua/window/index.html
 function BackDrops:cycle_back(window)
+   if #self.files == 0 then
+      self.current_idx = 1
+      self:_set_opt(window, self:_create_opts())
+      return
+   end
    if self.current_idx == 1 then
       self.current_idx = #self.files
    else

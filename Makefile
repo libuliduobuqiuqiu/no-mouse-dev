@@ -35,9 +35,11 @@ md-preview-config:
 	  printf '已创建配置：%s\n' "$(MD_PREVIEW_CONFIG)"; \
 	fi
 
+NVIM_CONFIG_DIR ?= $(if $(XDG_CONFIG_HOME),$(XDG_CONFIG_HOME),$(HOME)/.config)/nvim
+
 update_lazyvim:
-	cp -r /root/.config/nvim/lua/config lazyvim-lua/.
-	cp -r /root/.config/nvim/lua/plugins lazyvim-lua/.
+	cp -r "$(NVIM_CONFIG_DIR)/lua/config" lazyvim-lua/.
+	cp -r "$(NVIM_CONFIG_DIR)/lua/plugins" lazyvim-lua/.
 
 md-preview:
 	$(MD_PREVIEW) start

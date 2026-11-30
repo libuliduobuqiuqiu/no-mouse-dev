@@ -9,8 +9,9 @@ vim.keymap.set('v', 'jk', '<Esc>')
 vim.keymap.set('n', 'M', "'")
 
 -- Delete Mark
-vim.keymap.set('n', 'dm', '<cmd>lua DelMark()<cr>', { noremap = true, silent = true })
-function DelMark()
-  local mark = vim.fn.input('')
-  vim.cmd('delmarks ' .. mark)
-end
+vim.keymap.set('n', 'dm', function()
+  local mark = vim.fn.input('Delete mark: ')
+  if mark ~= '' then
+    vim.cmd('delmarks ' .. mark)
+  end
+end, { noremap = true, silent = true, desc = 'Delete mark' })
