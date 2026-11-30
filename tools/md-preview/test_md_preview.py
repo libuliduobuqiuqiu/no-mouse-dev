@@ -76,6 +76,8 @@ class LifecycleTests(unittest.TestCase):
             for state in states:
                 self.assertEqual(bool(module.identity(state['pid'])),
                                  existing and state['service'] == 'one')
+            remaining_services = {json.loads(p.read_text())['service'] for p in self.states()}
+            self.assertEqual(remaining_services, {'one'} if existing else set())
         finally:
             if proc.poll() is None:
                 proc.terminate()
@@ -139,6 +141,43 @@ class LifecycleTests(unittest.TestCase):
         self.run_cli('stop', '--service', 'one')
         self.assertFalse(module.identity(pid))
         self.assertEqual(self.states(), [])
+
+    def test_empty_xdg_state_home_falls_back_to_home(self):
+        fake_home = self.root / 'home'
+        fake_home.mkdir()
+        env = dict(self.env, XDG_STATE_HOME='', HOME=str(fake_home))
+        start = subprocess.run(
+            [sys.executable, str(SCRIPT), '-c', str(self.config), 'start', '-b', '--service', 'one'],
+            env=env, cwd=str(self.root), capture_output=True, text=True)
+        self.assertEqual(start.returncode, 0, start.stdout + start.stderr)
+        try:
+            self.assertFalse((self.root / 'md-preview').exists())
+            home_states = list((fake_home / '.local/state/md-preview').rglob('state.json'))
+            self.assertEqual(len(home_states), 1)
+        finally:
+            stop = subprocess.run(
+                [sys.executable, str(SCRIPT), '-c', str(self.config), 'stop', '--service', 'one'],
+                env=env, cwd=str(self.root), capture_output=True, text=True)
+            self.assertEqual(stop.returncode, 0, stop.stdout + stop.stderr)
+        self.assertEqual(list((fake_home / '.local/state/md-preview').rglob('state.json')), [])
+
+    def test_background_early_exit_cleans_stale_state(self):
+        (self.bin / 'mdserve').write_text('#!' + sys.executable + '\nimport sys, time\ntime.sleep(0.05)\nsys.exit(2)\n')
+        output = self.run_cli('start', '-b', '--service', 'one', expected=1)
+        self.assertIn('启动后退出', output)
+        self.assertEqual(self.states(), [])
+
+    def test_list_respects_service_filter_and_ipv6_format(self):
+        self.config.write_text(json.dumps({'services': {
+            'one': {'directory': '.', 'host': '::1', 'port': 18741},
+            'two': {'directory': '.', 'port': 18742},
+        }}))
+        only_one = self.run_cli('list', '--service', 'one')
+        self.assertIn('one: . -> [::1]:18741', only_one)
+        self.assertNotIn('two:', only_one)
+        both = self.run_cli('list')
+        self.assertIn('one: . -> [::1]:18741', both)
+        self.assertIn('two: . -> 127.0.0.1:18742', both)
 
 
 if __name__ == '__main__':

@@ -65,6 +65,30 @@ def running(state):
             previous_parts[5] == current_parts[5])
 
 
+def format_addr(host, port):
+    if isinstance(host, str) and ":" in host:
+        return f"[{host.strip('[]')}]:{port}"
+    return f"{host}:{port}"
+
+
+def cleanup_state(state_path, expected_state):
+    """Remove state.json only if it still points to the same launched process."""
+    lock_path = state_path.parent / "lock"
+    if not state_path.exists():
+        return
+    try:
+        with lock_path.open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not state_path.exists():
+                return
+            current = json.loads(state_path.read_text())
+            if (current.get("pid") == expected_state.get("pid")
+                    and current.get("identity") == expected_state.get("identity")):
+                state_path.unlink(missing_ok=True)
+    except (OSError, ValueError):
+        return
+
+
 def command(config_path, config):
     allowed = {"directory", "host", "port", "open_browser", "default_doc"}
     if not isinstance(config, dict) or set(config) - allowed:
@@ -91,7 +115,7 @@ def command(config_path, config):
     binary = shutil.which("mdserve")
     if not binary:
         raise ValueError("找不到 mdserve，请先安装并加入 PATH")
-    addr = f"[{host.strip('[]')}]:{port}" if ":" in host else f"{host}:{port}"
+    addr = format_addr(host, port)
     args = [binary, "-dir", str(directory), "-addr", addr,
             "-default-doc", doc, "-no-update-check"]
     if config.get("open_browser", False):
@@ -101,7 +125,8 @@ def command(config_path, config):
 
 def operate(args, config_path, name, config, foreground=None):
     key = hashlib.sha256((str(config_path) + "\0" + name).encode()).hexdigest()[:20]
-    root = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "md-preview" / key
+    state_home = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local/state")
+    root = Path(state_home) / "md-preview" / key
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     state_path, log_path = root / "state.json", root / "service.log"
     # Serialize lifecycle operations for each config.
@@ -171,8 +196,6 @@ def operate(args, config_path, name, config, foreground=None):
         finally:
             if output:
                 output.close()
-        if foreground is not None:
-            foreground.append(proc)
         state = {"pid": proc.pid, "identity": identity(proc.pid),
                  "service": name, "config": str(config_path), "command": cmd}
         if not state["identity"]:
@@ -184,19 +207,25 @@ def operate(args, config_path, name, config, foreground=None):
         if args.background:
             time.sleep(0.5)
             if proc.poll() is not None:
+                state_path.unlink(missing_ok=True)
                 raise ValueError(f"mdserve 启动后退出（{proc.returncode}），请查看 {log_path}")
             print(f"已启动后台进程，PID {proc.pid}\n进程记录：{state_path}\n日志：{log_path}\n实际访问地址请查看日志（端口占用时 mdserve 会自动换端口）")
             return 0
+        if foreground is not None:
+            foreground.append((proc, state_path, state))
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            print("前台运行，按 Ctrl+C 停止", flush=True)
+            return 0
         fcntl.flock(lock, fcntl.LOCK_UN)
         print("前台运行，按 Ctrl+C 停止", flush=True)
-        if foreground is not None:
-            return 0
         try:
             return proc.wait()
         except KeyboardInterrupt:
             if proc.poll() is None:
                 proc.terminate()
             return proc.wait()
+        finally:
+            cleanup_state(state_path, state)
 
 
 def main():
@@ -229,8 +258,11 @@ def main():
     if args.service and args.service not in services:
         raise ValueError(f"未知服务：{args.service}；可选：{', '.join(services)}")
     if args.action == "list":
-        for name, config in services.items():
-            print(f"{name}: {config.get('directory')} -> {config.get('host', '127.0.0.1')}:{config.get('port', 8080)}"
+        list_names = [args.service] if args.service else list(services)
+        for name in list_names:
+            config = services[name]
+            addr = format_addr(config.get("host", "127.0.0.1"), config.get("port", 8080))
+            print(f"{name}: {config.get('directory')} -> {addr}"
                   + ("（默认服务）" if name == default else ""))
         return 0
     names = [args.service] if args.service else list(services)
@@ -262,12 +294,14 @@ def main():
                 result = 1
         # Start every selected service before waiting for any one of them.
         if foreground is not None:
-            pending = set(foreground)
+            pending = list(foreground)
             while pending:
-                for proc in list(pending):
+                for entry in list(pending):
+                    proc, state_path, state = entry
                     code = proc.poll()
                     if code is not None:
-                        pending.remove(proc)
+                        pending.remove(entry)
+                        cleanup_state(state_path, state)
                         if code:
                             result = 1
                 if pending:
@@ -278,16 +312,17 @@ def main():
         if foreground is not None:
             # Also handle SIGTERM from a parent process or service manager.
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
-            for proc in foreground:
+            for proc, _, _ in foreground:
                 if proc.poll() is None:
                     proc.terminate()
             deadline = time.monotonic() + 5
-            for proc in foreground:
+            for proc, state_path, state in foreground:
                 try:
                     proc.wait(timeout=max(0, deadline - time.monotonic()))
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
+                cleanup_state(state_path, state)
             signal.signal(signal.SIGTERM, previous_handler)
     return result
 
