@@ -83,7 +83,7 @@ make md-preview-stop                    # 停止全部服务
 
 - WSL（Windows 的 Linux 子系统；WSL 1 与 WSL 2 的实现不同）
 - WezTerm(终端工具)
-- NeoVIM(IDE)
+- Neovim（文本编辑器）
 - LazyVIM(NeoVIM 配置)
 - Lsp（pyright,gopls)
 - zsh(oh-my-zsh配置)
@@ -261,7 +261,7 @@ source ./linux-scripts/clash_for_linux.sh unset
 # macOS 使用 ./linux-scripts/clash_for_mac.sh，默认主机同为 127.0.0.1。
 ```
 
-脚本设置 `ALL_PROXY`、`http_proxy`、`https_proxy`，使用 HTTP 代理地址；`https_proxy` 表示 HTTPS 请求使用的代理，其代理协议仍可为 HTTP。是否读取这些变量由各应用决定。脚本不会修改 `NO_PROXY` 等其他变量。
+脚本设置 `ALL_PROXY`、`http_proxy`、`https_proxy`、`HTTP_PROXY`、`HTTPS_PROXY`，使用 HTTP 代理地址；`https_proxy` / `HTTPS_PROXY` 表示 HTTPS 请求使用的代理，其代理协议仍可为 HTTP。是否读取这些变量由各应用决定。脚本不会修改 `NO_PROXY` 等其他变量。
 
 需要快捷命令时，将下列示例中的项目路径换成自己的绝对路径：
 

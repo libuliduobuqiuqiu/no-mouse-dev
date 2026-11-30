@@ -22,8 +22,6 @@
 | `M{标记}` | 本仓库映射：跳到标记所在行首个非空白字符 | n |
 | `dm` 后输入标记并回车 | 本仓库映射：删除指定标记 | n |
 
-MarkDownPreView插件：可视化打开Markdown页面
-
 原生跳转使用 `'{标记}`（按行）或反引号加标记（精确位置）；`M` 和 `dm` 是下面的自定义映射，`M` 会覆盖原来的屏幕中间行跳转。
 
 Keymap映射：
@@ -33,11 +31,12 @@ Keymap映射：
 vim.keymap.set('n', 'M', "'")
 
 -- Delete Mark
-vim.keymap.set('n', 'dm', '<cmd>lua DelMark()<cr>', { noremap = true, silent = true })
-function DelMark()
-  local mark = vim.fn.input('')
-  vim.cmd('delmarks ' .. mark)
-end
+vim.keymap.set('n', 'dm', function()
+  local mark = vim.fn.input('Delete mark: ')
+  if mark ~= '' then
+    vim.cmd('delmarks ' .. mark)
+  end
+end, { noremap = true, silent = true, desc = 'Delete mark' })
 ```
 
 #### Buffer
@@ -48,8 +47,17 @@ end
 | `<S-h>` / `<S-l>` | 上一个 / 下一个 buffer | n |
 | `<leader>bp` | 固定buffer | n |
 | `<leader>bP` | 除固定的buffer全部删除 | n |
-| ]e | Next Error | n |
-| [e | Prev Error | n |
+
+#### 诊断跳转
+
+| Key | Description | Mode |
+| --- | --- | --- |
+| `]e` | Next Error | n |
+| `[e` | Prev Error | n |
+
+#### Markdown Preview
+
+仓库 [lazyvim-lua/plugins/preview.lua](../lazyvim-lua/plugins/preview.lua) 配置了 `iamcco/markdown-preview.nvim`，可在浏览器中实时预览 Markdown 文档，常用命令为 `:MarkdownPreview`、`:MarkdownPreviewToggle`、`:MarkdownPreviewStop`。
 
 ### Neo-tree
 
@@ -155,7 +163,7 @@ apt-get install ripgrep
 
 使用：
 
-1. 找到lazy-vim的插件lua配置存放的路径：（/root/.config/nvim/lua/plugins/)
+1. 找到 LazyVim 的插件 Lua 配置存放路径（通常为 `~/.config/nvim/lua/plugins/`，或 `$XDG_CONFIG_HOME/nvim/lua/plugins/`；以 `root` 运行时对应 `/root/.config/nvim/lua/plugins/`）
 2. 新建插件lua配置文件，设置插件名称，使用快捷键等
 3. 重启安装即可
 
@@ -192,7 +200,7 @@ return {
 
 #### 版本与启用方式
 
-旧版 LazyVim 曾集成 Spectre；当前默认搜索替换使用 grug-far，`<leader>sr` 不代表 Spectre。本文的 Spectre 由仓库 `plugins/spectre.lua` 单独配置。参见 [LazyVim 搜索替换配置](https://github.com/LazyVim/LazyVim/blob/main/lua/lazyvim/plugins/editor.lua)。
+旧版 LazyVim 曾集成 Spectre；当前默认搜索替换使用 grug-far，`<leader>sr` 不代表 Spectre。本文的 Spectre 由仓库 `lazyvim-lua/plugins/spectre.lua` 单独配置。参见 [LazyVim 搜索替换配置](https://github.com/LazyVim/LazyVim/blob/main/lua/lazyvim/plugins/editor.lua)。
 
 Spectre 默认使用 ripgrep 搜索，并可使用 sed 等引擎替换。
 
@@ -241,7 +249,9 @@ return {
 return {
   "nvim-neo-tree/neo-tree.nvim",
   opts = function(_, opts)
+    opts.open_files_do_not_replace_types = opts.open_files_do_not_replace_types or {}
     table.insert(opts.open_files_do_not_replace_types, "spectre_panel")
+    opts.filesystem = opts.filesystem or {}
     opts.filesystem.use_libuv_file_watcher = false
   end,
 }
@@ -275,7 +285,7 @@ return {
 修改neovim主题风格：
 
 ```lua
-{
+return {
   "folke/tokyonight.nvim",
   lazy = true,
   opts = { style = "moon" },
