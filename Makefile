@@ -8,13 +8,14 @@ SERVICE ?=
 MD_PREVIEW = $(PYTHON) "$(PROJECT_ROOT)tools/md-preview/md-preview" --config "$(MD_PREVIEW_CONFIG)" $(if $(filter all,$(SERVICE)),--all,$(if $(SERVICE),--service "$(SERVICE)"))
 
 .DEFAULT_GOAL := help
-.PHONY: help update_lazyvim md-preview-config md-preview-list md-preview md-preview-bg md-preview-stop md-preview-status md-preview-logs
+.PHONY: help check update_lazyvim md-preview-config md-preview-list md-preview md-preview-bg md-preview-stop md-preview-status md-preview-logs
 
 help:
 	@printf '%s\n' \
 	  '用法：make <目标> [SERVICE=名称或all] [MD_PREVIEW_CONFIG=/path/to/config.json]' \
 	  '' \
 	  '  help                查看帮助（默认目标）' \
+	  '  check               运行测试、脚本语法检查与文档链接/索引校验' \
 	  '  md-preview-config   从样例创建实际配置（已有文件不覆盖）' \
 	  '  md-preview-list     列出服务及目录、配置地址' \
 	  '  md-preview          前台启动全部服务，可用 SERVICE=名称 选择' \
@@ -25,6 +26,42 @@ help:
 	  '  update_lazyvim      复制本机 LazyVim 配置到项目' \
 	  '' \
 	  '生效配置：$(MD_PREVIEW_CONFIG)'
+
+define DOC_CHECK_SCRIPT
+import pathlib, re, sys
+root = pathlib.Path(sys.argv[1]).resolve()
+errors = []
+readme = root / "Readme.md"
+readme_targets = set()
+md_files = sorted(p for p in root.rglob("*.md") if ".git" not in p.parts)
+for md in md_files:
+    text = re.sub(r"(?ms)^```.*?^```", "", md.read_text(encoding="utf-8"))
+    for target in re.findall(r"!?\[[^\]]*\]\(([^)]+)\)", text):
+        target = target.strip().split()[0].split("#", 1)[0]
+        if not target or re.match(r"^(?:https?|mailto):", target):
+            continue
+        resolved = (md.parent / target).resolve()
+        if not resolved.exists():
+            errors.append(f"断链 {md.relative_to(root)} -> {target}")
+        elif md == readme:
+            readme_targets.add(resolved)
+for md in md_files:
+    if md.name in {"Readme.md", "AGENTS.md"}:
+        continue
+    if md.resolve() not in readme_targets:
+        errors.append(f"Readme.md 缺少文档入口: {md.relative_to(root)}")
+if errors:
+    print("\n".join(errors), file=sys.stderr)
+    sys.exit(1)
+print(f"Docs & links check OK ({len(md_files)} markdown files)")
+endef
+export DOC_CHECK_SCRIPT
+
+check:
+	$(PYTHON) -m unittest -v "$(PROJECT_ROOT)tools/md-preview/test_md_preview.py"
+	sh -n "$(PROJECT_ROOT)linux-scripts/clash_for_linux.sh"
+	sh -n "$(PROJECT_ROOT)linux-scripts/clash_for_mac.sh"
+	@$(PYTHON) -c "$$DOC_CHECK_SCRIPT" "$(PROJECT_ROOT)"
 
 md-preview-config:
 	@if [ -f "$(MD_PREVIEW_CONFIG)" ]; then \
