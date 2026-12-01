@@ -246,6 +246,10 @@ Windows 桌宠 Clawd on Desk 与 WSL 中 AI 编程工具 hooks 的联动排查�
 - Codex：[Codex hooks 修复记录](clawd/clawd-hooks.md)
 - Antigravity CLI：[Antigravity CLI hooks 修复记录](clawd/antigravity-hooks.md)
 
+Antigravity（Windows + WSL2）插件、主题与自定义样式配置记录：
+
+- [Agy Powertools + Obsidian Prism 安装与自定义样式记录](antigravity/powertools-and-obsidian-prism.md)（样式文件见 [antigravity/custom.css](antigravity/custom.css)）
+
 ### 关于最后
 > 其实关于这种模式的开发，相对于传统的开发模式没有孰优孰劣之分，不要为了纯键盘而纯键盘，自己最顺手最重要，因为毕竟这些都是工具，不能真正的解决实际的业务工作。对于我来说，认为这些东西有趣，有时候折腾一下，还是蛮有成就感的就足够了，没必要完全陷入工具焦虑的误区。
 

@@ -1,0 +1,82 @@
+/* 1. 对话正文与底部输入框宽度设为 80%（右侧分栏打开变窄时自动不超过容器 100%） */
+:root,
+html,
+body {
+  --max-conversation-width: 80% !important;
+}
+
+[data-testid="conversation-view"] {
+  min-width: 0 !important;
+  overflow-x: clip !important;
+}
+
+[data-testid="conversation-view"] [data-testid="autoscroll-viewport"] {
+  min-width: 0 !important;
+}
+
+[data-testid="conversation-view"] [data-testid="autoscroll-viewport"] > div.mx-auto.w-full {
+  width: 100% !important;
+  max-width: min(100%, var(--max-conversation-width)) !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+/* 2. 防止中间列 flex/markdown 容器被宽表格撑破而向左右双向溢出 */
+[data-testid="conversation-view"] [data-testid="autoscroll-viewport"] .relative.flex.flex-col,
+[data-testid="conversation-view"] [data-testid="autoscroll-viewport"] .relative.flex.flex-col > div,
+[data-testid="conversation-view"] [data-testid="agent-response"],
+[data-testid="conversation-view"] [data-testid="planner-response-text"],
+[data-testid="conversation-view"] [data-markdown-root] {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+/* 3. 彻底取消表格整条容器链的负边距、translate 位移与 flex 居中左偏 */
+[data-testid="conversation-view"] :is(
+  .bleed-contain,
+  .md-table-host,
+  .md-table-frame,
+  .agy-md-table,
+  .md-table-scroll,
+  [data-markdown-root] :has(> .md-table-host),
+  [data-markdown-root] :has(> .md-table-frame),
+  [data-markdown-root] :has(> .agy-md-table),
+  [data-markdown-root] :has(> .md-table-scroll),
+  [data-markdown-root] :has(> table)
+) {
+  display: block !important;
+  position: relative !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  margin-inline: 0 !important;
+  left: auto !important;
+  right: auto !important;
+  inset-inline: auto !important;
+  transform: none !important;
+  translate: none !important;
+  box-sizing: border-box !important;
+}
+
+/* 4. 宽表格固定在自身滚动容器内横向滚动，左边缘严格对齐正文 */
+[data-testid="conversation-view"] :is(
+  .md-table-host > .md-table-scroll,
+  .md-table-scroll,
+  [data-markdown-root] :has(> table)
+) {
+  overflow-x: auto !important;
+}
+
+[data-testid="conversation-view"] table,
+[data-testid="conversation-view"] table.md-table-el {
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  margin-inline: 0 !important;
+  left: auto !important;
+  right: auto !important;
+  transform: none !important;
+  translate: none !important;
+}

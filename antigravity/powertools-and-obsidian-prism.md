@@ -1,0 +1,162 @@
+# Antigravity 增强插件与主题配置记录（Agy Powertools + Obsidian Prism）
+
+2026 年 12 月 1 日至 2 日，记录在 **Windows 桌面客户端 + WSL2 Ubuntu 后端** 环境下，为 Antigravity 安装与调优以下组件的过程、踩坑排查及配置文件备份：
+
+- **Agy Powertools**（[WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools)）：原生功能增强插件（上下文/速度/额度统计、用量看板、会话分支、原位编辑、全文检索、自定义 CSS 等）
+- **Obsidian Prism**（[RMvdesi/obsidian-prism](https://github.com/RMvdesi/obsidian-prism)，中文文档见 [docs/README.zh-CN.md](https://github.com/RMvdesi/obsidian-prism/blob/main/docs/README.zh-CN.md)）：视觉主题与光学交互套件（四套配色、动效、元素周期表模型选择器、推理滑块、像素伙伴、壁纸等）
+- **自定义样式备份**：[custom.css](custom.css)（对话区加宽至 `80%` 及表格防左偏样式）
+
+> 说明：文中的 `/root`、`C:\Users\Administrator\...` 为当时本机的实际路径，在其他机器复现时请按实际用户目录调整。
+
+---
+
+## 一、安装 Agy Powertools（WSL2 侧）
+
+### 1. 前置要求与安装步骤
+
+依据仓库 `README.md` 与 `docs/INSTALL_AGENT.md`：
+
+- 系统需已安装并至少启动过一次 Antigravity。
+- 运行时优先使用本机 `Node.js >= 22.13`，否则回退到 Antigravity 内置的 `agy-node`；发行包已含预编译组件，不需要 `npm install`。
+- 覆盖安装保留已有设置、多账号与聊天记录，**不要在安装过程中强制关闭正在承载当前会话的客户端**。
+
+本次通过官方 Release `v2.19.5`（`agy-powertools-v2.19.5.zip`，SHA-256 `b44aa9400bfa0a51cbdafe1ed8bddcbbfcffae54ae33c8ed35f07a8dbe8ff7a2`）解压后执行统一安装脚本：
+
+```sh
+# 若系统默认 node < 22.13，可在执行安装器时临时前置新版 Node 路径
+PATH=/root/.nvm/versions/node/v24.14.1/bin:$PATH sh ./install.sh
+```
+
+安装完成后核对清单文件：
+
+- 插件安装目录：`~/.gemini/config/plugins/agy-powertools/`
+- 安装清单：`~/.gemini/config/plugins/agy-powertools/.agy-install.json`（确认 `"id": "agy-powertools"`, `"version": "2.19.5"`）
+- 插件数据目录：`~/.gemini/antigravity/plugin_data/agy-powertools/`
+
+### 2. 踩坑排查：重启后左侧栏不显示 Powertools
+
+**现象**：安装脚本成功退出且后台 Sidecar 写出了 `runtime/*.json`，但重启 Antigravity 后左侧栏仍未出现 **Powertools** 入口。
+
+**根因**：
+
+1. **WSL2 非登录 Shell 命中旧版全局 Node**：本机 WSL2 同时存在三套 Node（`/usr/bin/node` `v18.19.1`、`/usr/local/bin/node` `v20.16.0`、`nvm` 下的 `v24.14.1`）。交互终端加载了 `nvm`，但 Antigravity 启动 WSL2 插件 Sidecar 时走的是非登录 Shell，直接命中 `/usr/local/bin/node`（`v20.16.0`）。
+2. 实测 `v20.16.0` 下原生 `globalThis.WebSocket` 为 `undefined`，且不支持内置 `node:sqlite`。由于 `lib/database.mjs` 捕获了 `node:sqlite` 缺失异常，Sidecar 进程表面上仍能启动，但 `lib/native-host.mjs` 调 `new WebSocket(url)` 连接调试端口失败，导致无法挂载界面。
+
+**解决方式（直接升级全局 `/usr/local/bin/node`）**：
+
+相比只给 `/usr/local/bin/node` 建指向 `nvm` 目录的软链（会导致 `node` 与旧版 `/usr/local/bin/npm` 错配，且卸载 `nvm` 版本时断链），本机 `/usr/local/bin/node` 原先就是用 `n` 安装的，因此直接使用 `n lts` 整套升级（需具有写入 `/usr/local` 的权限，非 root 用户前加 `sudo`）：
+
+```sh
+/usr/local/bin/n lts
+```
+
+升级后实测核对结果：
+
+```sh
+which node   # /usr/local/bin/node
+node -v      # v26.14.0
+npm -v       # 11.21.3
+node -e "const sqlite = process.getBuiltinModule('node:sqlite'); console.log('WebSocket:', typeof globalThis.WebSocket, 'DatabaseSync:', typeof sqlite?.DatabaseSync)"
+# 输出：WebSocket: function DatabaseSync: function
+```
+
+旧版本 `20.16.0` 仍保留在 `/usr/local/n/versions/node/20.16.0`，如需回退可执行 `n 20.16.0`。
+
+**Windows 重启生效注意事项**：
+
+安装器会自动为桌面与开始菜单快捷方式注入 `--remote-debugging-port=0`（记录在 `~/.gemini/antigravity/plugin_data/agy-powertools/launcher-state.json`）：
+
+- `C:\Users\Administrator\Desktop\Antigravity.lnk`
+- `C:\Users\Administrator\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Antigravity.lnk`
+
+重启时需**彻底退出客户端（包括托盘和后台进程）**，再从桌面或开始菜单快捷方式打开，避免从任务栏旧固定图标裸启导致缺少调试端口参数。
+
+---
+
+## 二、安装 Obsidian Prism 主题（Windows 宿主侧）
+
+### 1. 为什么必须装 Windows 版，而不是 Linux 版装在 WSL 里？
+
+核对仓库源码 `src/utils/fs-safe.cjs` 与 `src/cdp/transport.cjs`：
+
+1. **渲染窗口与调试端口都在 Windows 端**：Antigravity 连接 WSL2 时，前端 Electron 窗口和 `DevToolsActivePort` 都在 Windows 的 `%APPDATA%\Antigravity\` 下。
+2. **Obsidian Prism 没有 WSL 跨系统 CDP 桥接**：其 Linux 分支直接读取 `~/.config/Antigravity/DevToolsActivePort` 并只维护 Linux 桌面入口，在 WSL2 中安装无法连上 Windows 客户端。
+3. **装在 Windows 侧同样覆盖 WSL 窗口**：`isEligibleTarget` 会匹配标题包含 `Antigravity` 的本地窗口，因此在 Windows 端安装后，打开 WSL2 远程窗口同样能加载全套配色与前端界面设置。
+
+### 2. 安装方式与注意事项
+
+官方 README 明确要求**由用户本人在 Windows 上直接安装，不要让 Antigravity 宿主内的 AI 代理代装或重启客户端**：
+
+- **方式一（图形安装包）**：从 [GitHub Releases](https://github.com/RMvdesi/obsidian-prism/releases) 下载 `obsidian-prism-installer.exe` 双击安装（自动复用内置运行时；再次运行可一键卸载还原）。
+- **方式二（纯 Node CLI，适合严格杀软环境）**：需 Windows 侧已安装 `Node.js >= 22`，在外部 PowerShell / 终端执行：
+  ```powershell
+  git clone https://github.com/RMvdesi/obsidian-prism.git
+  cd obsidian-prism
+  npm run install:plugin
+  node tools/install-plugin.cjs --status
+  ```
+  不要仅运行 `npm run inject`（那是单次临时注入，重启即失效）。
+
+### 3. 在 WSL 窗口下的生效范围
+
+- **完全生效**：配色方案、强调色、圆角、字体、动效、2D/3D 元素周期表模型选择器、推理等级滑块、像素伙伴、壁纸、思考翻译、代码块折叠、会话导轨大纲等。
+- **受限于 Windows 路径的功能**：
+  - 上下文试管与用量遥测（`telemetryModule`）：Windows 端只读 Windows 本机 `~/.gemini/antigravity/`，读不到 WSL 内的对话数据库。
+  - Omni 本地文件流式预览 / 行内 Git Diff：Windows 端无法直接访问 WSL 内部 Linux 路径（且出于安全策略拦截 `\\wsl$\` 等 UNC 路径）。
+
+---
+
+## 三、Agy Powertools 与 Obsidian Prism 共存分工
+
+两者均通过本地 CDP 向 Antigravity 前端注入 UI，在 Windows + WSL2 场景下建议按各自优势明确分工，避免重叠项互相争夺 DOM 或叠加 GPU 占用：
+
+### 1. Obsidian Prism（`设置 -> 外观 -> Obsidian Prism`）负责视觉外观
+
+| 设置项 | 建议配置 | 说明 |
+| :--- | :--- | :--- |
+| 配色主题 / 强调色 / 圆角 / 动效 / 壁纸 / 像素伙伴 | 开启（按喜好调整） | Prism 核心视觉功能 |
+| 元素周期表模型选择器 / 推理等级滑块 | 开启 | 独有交互，与 Powertools 不冲突 |
+| 字体设置（`chatFont` / `codeFont`） | 仅在一边设置 | 避免两边 CSS 互相覆盖 |
+| 上下文与配额遥测（`telemetryModule`） | 关闭（`off`） | 避免输入框旁控件重复，且 Windows 端读不全 WSL 对话库 |
+| 宿主界面汉化（`hostLocalization`） | 关闭（`off`） | 与 Powertools 汉化二选一，避免 DOM 反复改写 |
+| 思考过程翻译 / 标题翻译（`thoughtTranslate`） | 关闭（`off`） | 如需使用，两边只开一边 |
+| 侧栏重构 / 紧凑侧栏 / 项目分区 | 先保持默认关闭 | 确认共存稳定后再按需开启 |
+
+### 2. Agy Powertools（左侧栏 `Powertools -> 设置`）负责 WSL 数据与工程增强
+
+| 设置项 | 建议配置 | 说明 |
+| :--- | :--- | :--- |
+| 上下文圆环 / 速度码表 / 额度指示器 / 用量看板 | 开启 | 直接运行在 WSL 中，读取 WSL 对话数据库准确 |
+| 会话分支 / 原位编辑 / 全文检索 / 右侧任务进度 | 开启 | 与 Prism 互补 |
+| 界面语言（汉化） | 保留在这里开启 | 若偏好 Prism 词库，则此处切回默认并改开 Prism 汉化 |
+| 本地字体与字重 / 紧凑排版 / 用户气泡着色 | 保持默认或按需微调 | 尽量与 Prism 外观配置解耦；需要调粗字重（如 `500`）时可关闭 Prism 字体改由 Powertools 控制 |
+| 输入框流光 / 侧栏流光 | 建议关闭 | Prism 自带极光与边缘高光，避免双重 WebGL 叠加 |
+| 思考过程翻译 / 新会话标题翻译 | 两边最多只开一边 | 避免重复发起翻译请求 |
+
+---
+
+## 四、聊天字体调整与自定义 CSS（对话区加宽）
+
+### 1. 聊天字体与字重
+
+- **切换等宽字体（Obsidian Prism）**：在 `设置 -> 外观 -> Obsidian Prism -> 聊天字体` 选「自定义」，填入 Windows 已安装的等宽字体，如 `Cascadia Mono, "Microsoft YaHei"`、`Consolas, "Microsoft YaHei"` 或中英等宽字体 `Sarasa Mono SC` / `Maple Mono NF CN`。
+- **调整笔画字重（Agy Powertools）**：若需要直接加粗字重（`300` / `400` / `500` / `600` / `700`），需先将 Prism 聊天字体保持默认，再在 `Powertools -> 设置 -> 常规与外观 -> 本地字体与字重` 中搜索字体并将字重设为 `500`（Medium）。
+
+### 2. 对话区宽度扩展（`custom.css`）
+
+Antigravity 原生通过 `--max-conversation-width`（默认 `48rem`，约 `768px`）限制正文宽度，宽屏下文字集中在中间窄列。可通过 Agy Powertools 的热重载自定义样式覆盖该变量：
+
+- **本机生效路径（WSL）**：`~/.gemini/antigravity/plugin_data/agy-powertools/custom.css`（本机为 `/root/.gemini/antigravity/plugin_data/agy-powertools/custom.css`）
+- **仓库备份文件**：[custom.css](custom.css)
+- **开启方式**：在 `Powertools -> 设置 -> 常规与外观` 打开 **自定义样式 (CSS)** 开关；修改并保存文件后约 4 秒热重载生效，无需重启，且后续升级插件不会覆盖。
+
+快速同步本机命令（仓库根目录执行）：
+
+```sh
+cp antigravity/custom.css ~/.gemini/antigravity/plugin_data/agy-powertools/custom.css
+```
+
+### 3. 当前 `custom.css` 调整说明与已知待排查项
+
+- **已生效部分**：将 `--max-conversation-width` 从最初尝试的 `96%` 回调为 `80%`（配合 `min(100%, var(--max-conversation-width))`），对话正文与底部输入框宽度观感正常。
+- **已知待继续排查项**：当右侧打开终端、命令行或浏览器等辅助分栏挤压中间区域时，Markdown 宽表格仍可能出现向左偏移并被左侧栏遮挡的现象。当前 [custom.css](custom.css) 已对 `.bleed-contain`、`.md-table-host`、`.md-table-frame`、`.agy-md-table`、`.md-table-scroll` 及 `[data-markdown-root]` 内包裹表格的容器链做了负外边距、`transform`/`translate` 与 `overflow-x: auto` 重置，但实际分栏挤压下的表格左偏表现仍待结合实时 DOM 审查进一步确认。
