@@ -71,6 +71,39 @@ node -e "const sqlite = process.getBuiltinModule('node:sqlite'); console.log('We
 
 重启时需**彻底退出客户端（包括托盘和后台进程）**，再从桌面或开始菜单快捷方式打开，避免从任务栏旧固定图标裸启导致缺少调试端口参数。
 
+### 3. 踩坑排查（2026-12-02）：重开后 Powertools 突然消失（`WSLInterop` 被 `systemd-binfmt` 清空）
+
+**现象**：插件文件、`settings.json`（`enabled: true`）、`/usr/local/bin/node`（`v26.14.0`）以及 Windows 侧 `DevToolsActivePort` 均正常存在且为最新时间戳，但重新打开 Antigravity 后左侧栏不再显示 Powertools；按 `~/.gemini/antigravity/plugin_data/agy-powertools/runtime/*.json` 查询 `/health` 返回 `healthy: false`、`connected: false`、`windows: []`，同时 `launcher-state.json` 被触发重写。
+
+**根因**：
+
+1. 本机 `/etc/wsl.conf` 开启了 `[boot] systemd=true`。
+2. 后台 `unattended-upgrade` / 软件包更新触发 `systemd-binfmt` 刷新 `/proc/sys/fs/binfmt_misc` 时，仅重新注册了 `/usr/lib/binfmt.d/python3.12.conf`；由于 `/etc/binfmt.d/` 中没有持久化 `WSLInterop.conf`，刷新过程将 WSL 启动时注册的 `/proc/sys/fs/binfmt_misc/WSLInterop` 清空。
+3. `WSLInterop` 丢失后，WSL 内执行任何 Windows `.exe`（包括 `cmd.exe`、`node.exe`）都会直接报错 `cannot execute binary file: Exec format error`，导致 `agy-powertools` 的 WSL 桥接（`lib/wsl.mjs`）无法读取 Windows `%APPDATA%` 或连接 Windows 侧 `DevToolsActivePort`（依赖 Windows `node.exe` 的 Clawd hooks 也会同时失效）。
+
+**解决方式（立即恢复 + 永久防复发）**：
+
+在 WSL 内执行（当前本机默认用户为 `root`，非 `root` 用户前加 `sudo`）：
+
+```sh
+# 1. 立即恢复当前会话的 WSL Windows 互操作
+echo ':WSLInterop:M::MZ::/init:PF' > /proc/sys/fs/binfmt_misc/register
+
+# 2. 持久化写入 systemd binfmt 配置，防止后续 apt / unattended-upgrade 刷新再次清空
+echo ':WSLInterop:M::MZ::/init:PF' > /etc/binfmt.d/WSLInterop.conf
+```
+
+**验证与在线恢复**：
+
+1. 验证 `/proc/sys/fs/binfmt_misc/WSLInterop` 状态为 `enabled`，且 `cmd.exe /d /c echo ok` 与 `"/mnt/c/Program Files/nodejs/node.exe" -v` 可正常执行。
+2. **清除 Sidecar 内存缓存**：`lib/wsl.mjs` 中的 `resolveWslWindowsAppData()` 会缓存首次探测结果。如果当前运行中的 Powertools Sidecar 在 `WSLInterop` 失效期间启动过，内存中可能已缓存空路径。可重启一次 Antigravity，或按 `~/.gemini/antigravity/plugin_data/agy-powertools/runtime/*.json` 里的 `<port>` 和 `<token>` 优雅停止 Sidecar，利用 `sidecar.json` 的 `restart_policy: "always"` 自动拉起新进程（无需关闭客户端）：
+
+```sh
+curl -sS -X POST -H "Authorization: Bearer <token>" http://127.0.0.1:<port>/stop
+```
+
+新拉起的 Sidecar 再次查询 `/health` 返回 `healthy: true`、`connected: true`、`mounted: 1`，左侧栏 Powertools 随即恢复显示。
+
 ---
 
 ## 二、安装 Obsidian Prism 主题（Windows 宿主侧）
