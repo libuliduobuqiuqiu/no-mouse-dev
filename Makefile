@@ -61,6 +61,8 @@ check:
 	$(PYTHON) -m unittest -v "$(PROJECT_ROOT)tools/md-preview/test_md_preview.py"
 	sh -n "$(PROJECT_ROOT)linux-scripts/clash_for_linux.sh"
 	sh -n "$(PROJECT_ROOT)linux-scripts/clash_for_mac.sh"
+	bash -n "$(PROJECT_ROOT)linux-scripts/auto_connect_sql.sh"
+	bash -n "$(PROJECT_ROOT)linux-scripts/ssh_company_server.sh"
 	@$(PYTHON) -c "$$DOC_CHECK_SCRIPT" "$(PROJECT_ROOT)"
 
 md-preview-config:

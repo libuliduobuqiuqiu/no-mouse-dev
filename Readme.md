@@ -240,6 +240,18 @@ make md-preview-stop                # 停止全部服务
 
 支持按 `SERVICE=名称` 单独启停或查看日志，完整配置说明与运行细节见 [tools/md-preview/README.md](tools/md-preview/README.md)。
 
+### 多主机 SSH / MySQL 快捷连接脚本
+`linux-scripts/` 提供了配置驱动的连接脚本 [auto_connect_sql.sh](linux-scripts/auto_connect_sql.sh)（需 `mycli`）与 [ssh_company_server.sh](linux-scripts/ssh_company_server.sh)（需 `ssh` / `sshpass`），配置模板见 [configs/sql_hosts.example.conf](configs/sql_hosts.example.conf) 与 [configs/ssh_hosts.example.conf](configs/ssh_hosts.example.conf)（本机真实配置已加入 `.gitignore`）：
+
+```sh
+cp configs/sql_hosts.example.conf configs/sql_hosts.conf && chmod 600 configs/sql_hosts.conf
+cp configs/ssh_hosts.example.conf configs/ssh_hosts.conf && chmod 600 configs/ssh_hosts.conf
+./linux-scripts/auto_connect_sql.sh -l
+./linux-scripts/ssh_company_server.sh -l
+```
+
+支持多别名、`DEFAULT` 默认凭据继承、`-l` 列表查看与 `-n` 预演校验，详细用法与配置格式见 [linux-scripts/README.md](linux-scripts/README.md)。
+
 ### 其他折腾记录
 Windows 桌宠 Clawd on Desk 与 WSL 中 AI 编程工具 hooks 的联动排查与回滚记录：
 
