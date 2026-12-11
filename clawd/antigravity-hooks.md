@@ -73,6 +73,13 @@ hooks_manager.go:54] loaded 1 named hooks from 1 hooks.json file(s)
 
 测试末尾发送了 `PostInvocation` 将临时会话置为 `idle`。HTTP 投递与命令耗时均正常（均在 500 ms 内，远低于 6 秒 watchdog 与 10 秒超时限制）。
 
+## 注意事项与已知限制
+
+- **核对本机 Windows Node 与桌宠路径**：不同机器的安装位置可能不同（例如部分机器 Windows Node 在 `/mnt/c/Program Files/nodejs/node.exe`，部分机器在 `/mnt/d/Coding/NodeJS/node.exe`）。修改前需先确认本机 `node.exe` 与 `antigravity-hook.js` 的实际路径存在。
+- **升级或重新注册可能覆盖配置**：`antigravity-install.js` 中的 `registerAntigravityHooks` 会将 `hooks.json` 内的 `clawd` 组与期望配置做整体比对，不一致时会整组覆写回 Linux Node 调用方式。桌宠更新或重新启用 Antigravity 集成后，需检查 `hooks.json` 是否被还原。
+- **WSL 来源标识与窗口关联限制**：由于脚本运行在 Windows Node（`process.platform === "win32"`）下，`server-config.js` 的 `detectWslDistro()` 会返回 `null`，上报状态时不会附带 `wsl_distro` 与 `host: "wsl:<distro>"` 字段；同时 Windows 侧的进程树解析无法匹配 WSL 内的 `agy` 进程。这不影响桌宠接收状态通知，但可能缺少 WSL 来源分组或点击气泡聚焦终端窗口的能力。
+- **单次耗时受 Windows 进程探测影响**：跨 WSL 启动 Windows Node 并执行 PID 探测时，不同机器的冷启动与进程扫描耗时差异较大（部分环境单次可达 2–4 秒）；实际验证时需确认总耗时低于 6 秒子进程 watchdog 与 10 秒 hook 超时限制，否则会触发 fail-open 兜底。
+
 ## 备份与回滚
 
 本机备份文件：
