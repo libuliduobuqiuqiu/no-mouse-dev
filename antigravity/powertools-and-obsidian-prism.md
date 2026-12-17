@@ -5,6 +5,7 @@
 - **Agy Powertools**（[WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools)）：原生功能增强插件（上下文/速度/额度统计、用量看板、会话分支、原位编辑、全文检索、自定义 CSS 等）
 - **Obsidian Prism**（[RMvdesi/obsidian-prism](https://github.com/RMvdesi/obsidian-prism)，中文文档见 [docs/README.zh-CN.md](https://github.com/RMvdesi/obsidian-prism/blob/main/docs/README.zh-CN.md)）：视觉主题与光学交互套件（四套配色、动效、元素周期表模型选择器、推理滑块、像素伙伴、壁纸等）
 - **自定义样式备份**：[custom.css](custom.css)（对话区加宽至 `80%` 及表格防左偏样式）
+- **Windows + WSL2 直连代理启动脚本**：[launch-antigravity-proxy.mjs](launch-antigravity-proxy.mjs)（动态读取 `vEthernet (WSL)` IP 与 Powertools 配置，一步带代理冷启动且不被客户端升级覆盖）
 
 > 说明：文中的 `/root`、`C:\Users\Administrator\...` 为当时本机的实际路径，在其他机器复现时请按实际用户目录调整。
 
@@ -103,6 +104,50 @@ curl -sS -X POST -H "Authorization: Bearer <token>" http://127.0.0.1:<port>/stop
 ```
 
 新拉起的 Sidecar 再次查询 `/health` 返回 `healthy: true`、`connected: true`、`mounted: 1`，左侧栏 Powertools 随即恢复显示。
+
+### 4. 踩坑排查（2026-12-17）：Antigravity 升级后 Powertools 消失 & 独立代理失效
+
+**现象**：
+
+1. Antigravity 从 `v2.39.0` 自动升级到 `v2.41.1` 后，左侧栏与输入框中的 Powertools 界面完全消失；查询运行中的 Sidecar `/health`（`~/.gemini/antigravity/plugin_data/agy-powertools/runtime/*.json`）返回 `version: "2.20.0"`, `healthy: false`, `connected: false`, `pageTargets: []`，而 Windows 侧 `DevToolsActivePort` 实际正常监听（`4411`）且可通过 WSL CDP 桥接读取目标列表。
+2. 每次升级 Antigravity 或偶尔重新打开桌面快捷方式时，独立代理未挂上，导致无法连接 Google 接口或拉取模型，只能临时开启代理客户端的 TUN 模式绕过。
+
+**根因（两条独立链路叠加）**：
+
+1. **客户端升级破坏旧版插件兼容（界面出不来）**：
+   - 核对 Windows 侧 `%APPDATA%\Antigravity\logs\main.log`：升级前（`v2.39.0`）本地 Hub 窗口地址为 `https://127.0.0.1:<port>/`，升级到 **`v2.41.1`** 后新增 `--http_server_port 0`，窗口协议切换为 **`http://127.0.0.1:<port>/`**，同时 `2.41.x` 调整了部分悬浮提示与侧栏对话列表组件。
+   - 本机安装的 `agy-powertools` 仍停留在 `v2.20.0`，其 `lib/native-host.mjs`（`isLoopbackHttpsPage`）与 `lib/native-cache.mjs`（`readLocalBundle`）均硬编码要求 `url.protocol === 'https:'`，导致 Sidecar 虽然连上调试端口，但匹配到的页面为 `0`，静默不注入。
+   - 此外 `settings.json` 中 `autoInstallUpdates` 为 `false`，且旧版缺少 `v2.20.8+` 的不兼容自动自愈更新与 `v2.20.9` 的右下角回退更新卡片。
+2. **启动链路与 WSL2 NAT 代理结构短板（独立代理挂不上 / 被迫开 TUN）**：
+   - **普通快捷方式冷启动本身不带代理**：桌面与开始菜单的 `Antigravity.lnk` 仅含 `--remote-debugging-port=0`，无法携带 `HTTP_PROXY`/`WSLENV` 环境变量。平时独立代理生效依赖「先裸启动 -> WSL 侧 `language_server` 拉起 Powertools Sidecar -> `attemptBootProxy` 强杀 Antigravity 并二次带代理重启」（可在 `%TEMP%\agy-powertools-relaunch.log` 看到每次的 `graceful close -> force kill -> starting Antigravity`）。
+   - **升级瞬间死锁**：Antigravity 自动升级拉起 `Antigravity-x64.exe --updated --force-run` 时既不带调试端口也不带代理，且会覆盖原快捷方式；紧接着首次启动会先联网从 `storage.googleapis.com` 下载新版 WSL `language_server-linux-x64`，此时 WSL 侧 Powertools Sidecar 尚未启动，无法介入重启挂代理，裸连失败从而被迫开 TUN。
+   - **WSL2 NAT 网关 IP 漂移隐患**：`~/.gemini/antigravity/plugin_data/agy-powertools/settings.json` 中写死了 `proxyUrl: "http://172.24.160.1:7890"`（Windows 侧代理监听 `0.0.0.0:7890`，本机 `C:\Users\Administrator\.wslconfig` 为默认 NAT 模式）。Windows 重启后 `vEthernet (WSL)` 网段 IP 若发生变化，写死的旧 IP 会导致代理探测失败（`proxy-unreachable`）。
+
+**解决方式**：
+
+1. **升级 `agy-powertools` 到 `v2.20.9` 并开启自动自愈更新**：
+   - 通过插件内置带 SHA-256 校验与回滚保护的更新器升级至 `v2.20.9`（包含 `v2.20.7` 对 Antigravity `2.40`/`2.41.1` 的 `http://` Hub 与前端适配、`v2.20.8` 的不兼容自动自愈、`v2.20.9` 的右下角不兼容提示卡片）。升级过程不关闭客户端，完成后查询 `/health` 立即恢复为 `healthy: true`、`connected: true`、`clientVersion: "2.41.1"`、`mounted: 1`。
+   - 将 `~/.gemini/antigravity/plugin_data/agy-powertools/settings.json` 中的 `"autoInstallUpdates"` 改为 `true`，确保后续客户端升级破坏兼容时后台可自动跟进适配版。
+2. **部署不会被升级覆盖的 Windows 直连动态代理启动方式**：
+   - 仓库内维护脚本 [launch-antigravity-proxy.mjs](launch-antigravity-proxy.mjs)，本机部署于 `C:\Users\Administrator\.agy-launcher\launch-antigravity-proxy.mjs`，并在桌面创建独立快捷方式 `C:\Users\Administrator\Desktop\Antigravity (Proxy).lnk`（`TargetPath` 为 `C:\Program Files\nodejs\node.exe`，`WindowStyle = 7` 最小化无残留黑窗，复用 Antigravity 官方图标；文件名与官方 `Antigravity.lnk` 不同，升级不会被覆盖）。
+   - **与 Powertools 独立代理零冲突原理**：
+     - 启动脚本以 WSL 中的 Powertools `settings.json` 为唯一配置源（`\\wsl.localhost\Ubuntu\root\.gemini\antigravity\plugin_data\agy-powertools\settings.json`），读取当前的 `proxyEnabled`、`proxyUrl`、`proxyBypass`、`proxyForceHttp1`（若在 Powertools 设置中关闭代理或改端口，脚本会自动同步遵循）。
+     - 若检测到 `vEthernet (WSL)` 的当前 IPv4 与 `settings.json` 中旧的 `172.16.0.0/12` 网段 IP 不一致（例如重启电脑后漂移），脚本会自动替换为新 IP 并回写同步到 `settings.json`。
+     - 启动 `Antigravity.exe` 时一次性传入 `--remote-debugging-port=0 --wsl-distro=Ubuntu --proxy-server=... --proxy-bypass-list=...`，并注入与 Powertools `relaunch-worker.mjs` 完全同格式的环境变量（`HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY` / `AGY_POWERTOOLS_PROXY_SPEC` 及 `WSLENV` `/u` 透传标记）。
+     - Powertools Sidecar 启动后调用 `inspectProxyRuntime()` 比对 `AGY_POWERTOOLS_PROXY_SPEC === specKey`，直接判定为 `reason: "active"`, `mismatch: false`, `managedByPowertools: true`，不会再次强杀重启，与插件内设置完全兼容。
+
+同步部署与预演验证命令（本机路径以实际 Windows 用户目录为准）：
+
+```sh
+# 1. 从仓库同步启动脚本到 Windows 宿主目录
+mkdir -p /mnt/c/Users/Administrator/.agy-launcher
+cp antigravity/launch-antigravity-proxy.mjs /mnt/c/Users/Administrator/.agy-launcher/launch-antigravity-proxy.mjs
+
+# 2. 预演检查（仅输出解析出的启动参数与环境变量，不拉起客户端）
+"/mnt/c/Program Files/nodejs/node.exe" "C:\Users\Administrator\.agy-launcher\launch-antigravity-proxy.mjs" --dry-run
+```
+
+> 可选进阶优化（仅限 Windows 11 22H2+）：可在 Windows 用户目录 `.wslconfig` 的 `[wsl2]` 下增加 `networkingMode=mirrored` 并执行 `wsl --shutdown` 生效，使 WSL2 与 Windows 共享 `127.0.0.1:7890`，进一步消除 NAT 虚拟网卡 IP 漂移。
 
 ---
 
